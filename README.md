@@ -72,7 +72,7 @@ Cada cambio enviado a `main` ejecuta compilación y crea una GitHub Release `bet
 
 ## Estado de compilación
 
-**Proyecto fuente listo para compilar, no APK precompilado.** Esta entrega no ha sido probada en una PS4 física ni compilada dentro de este entorno (no se dispone del Android SDK). Úsalo como primera versión (MVP) y valida la transferencia real en tu equipo.
+La [release beta-4](https://github.com/Gueremy/ANDROID-PKG-ENV-O-/releases/tag/beta-4) contiene un APK experimental firmado en modo debug. La rama de QA añade comprobación del tamaño conocido antes de renombrar el temporal, y pruebas contra un servidor FTP local aislado. No se ha validado en una PS4 física ni se garantiza integridad criptográfica remota o compatibilidad con todos los servidores FTP. La nueva compilación de QA no sustituye automáticamente la release beta-4.
 
 ## Estructura
 
