@@ -1,0 +1,52 @@
+name: PKG Bridge isolated QA
+on:
+  push:
+    branches: [fix/phase-2-transfer-integrity]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Start isolated synthetic FTP fixture
+        run: |
+          python -m pip install pyftpdlib
+          mkdir -p "$RUNNER_TEMP/pkg-ftp"
+          python -m pyftpdlib -i 127.0.0.1 -p 21210 -w -d "$RUNNER_TEMP/pkg-ftp" -u qa -P qa-fixture-only > "$RUNNER_TEMP/pkg-ftp.log" 2>&1 &
+          for i in {1..20}; do if (echo >/dev/tcp/127.0.0.1/21210) 2>/dev/null; then exit 0; fi; sleep 1; done
+          exit 1
+      - name: Run FTP integration tests and build candidate APK
+        env:
+          PKG_QA_FTP_PORT: '21210'
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Verify FTP tests were executed
+        run: |
+          python - <<'PY'
+          import xml.etree.ElementTree as E
+          from pathlib import Path
+          files=list(Path("app/build/test-results/testDebugUnitTest").glob("TEST-*FtpUploadIntegrationTest.xml"))
+          assert len(files)==1, files
+          r=E.parse(files[0]).getroot()
+          print("FTP_QA",r.attrib)
+          assert r.attrib["tests"]=="4" and r.attrib["failures"]=="0" and r.attrib["errors"]=="0" and r.attrib["skipped"]=="0"
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pkg-bridge-qa
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/test-results/testDebugUnitTest/

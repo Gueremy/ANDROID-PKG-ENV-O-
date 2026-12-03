@@ -22,11 +22,9 @@ import org.apache.commons.net.ftp.FTPFile;
 import org.apache.commons.net.ftp.FTPReply;
 
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Locale;
-import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -275,51 +273,27 @@ public final class MainActivity extends Activity {
 
     private void uploadFile(ConnectionSettings settings, Uri uri, String fileName, long totalSize) {
         FTPClient ftp = new FTPClient();
-        String temporaryName = null;
-        boolean complete = false;
         try {
             connect(ftp, settings);
             ensureRemoteDirectory(ftp, settings.directory);
             ensureNotExisting(ftp, fileName);
-            temporaryName = fileName + ".subiendo-" + UUID.randomUUID().toString().substring(0, 8);
             checkCancelled();
 
-            final String sendingName = fileName;
-            runOnUiThread(() -> setStatus("Enviando " + sendingName + "…", false));
-            long sent = 0;
-            long lastUi = 0;
+            runOnUiThread(() -> setStatus("Enviando " + fileName + "…", false));
             long started = SystemClock.elapsedRealtime();
-
+            long[] lastUi = {0};
+            long sent;
             try (InputStream input = getContentResolver().openInputStream(uri)) {
                 if (input == null) throw new IOException("Android no pudo abrir el archivo seleccionado");
-                try (OutputStream output = ftp.storeFileStream(temporaryName)) {
-                    if (output == null) throw new IOException("Servidor rechazó la transferencia: " + cleanReply(ftp));
-                    byte[] buffer = new byte[256 * 1024];
-                    int read;
-                    while ((read = input.read(buffer)) != -1) {
-                        checkCancelled();
-                        output.write(buffer, 0, read);
-                        sent += read;
-                        long now = SystemClock.elapsedRealtime();
-                        if (now - lastUi >= 250) {
-                            showProgress(sent, totalSize, started);
-                            lastUi = now;
-                        }
+                sent = FtpUpload.send(ftp, input, fileName, totalSize, cancelled::get, bytes -> {
+                    long now = SystemClock.elapsedRealtime();
+                    if (now - lastUi[0] >= 250) {
+                        showProgress(bytes, totalSize, started);
+                        lastUi[0] = now;
                     }
-                    checkCancelled();
-                    output.flush();
-                }
+                });
             }
-            if (!ftp.completePendingCommand()) {
-                throw new IOException("El servidor no confirmó el envío completo: " + cleanReply(ftp));
-            }
-            checkCancelled();
-            if (!ftp.rename(temporaryName, fileName)) {
-                throw new IOException("Los datos llegaron, pero el servidor no permitió renombrar el archivo. "
-                        + "Revisa la carpeta FTP y elimina el temporal si aparece.");
-            }
-            complete = true;
-            showProgress(totalSize > 0 ? totalSize : sent, totalSize, started);
+            showProgress(sent, totalSize, started);
             runOnUiThread(() -> {
                 progressBar.setIndeterminate(false);
                 progressBar.setProgress(100);
@@ -331,11 +305,6 @@ public final class MainActivity extends Activity {
             String error = cancelled.get() ? "Transferencia cancelada" : messageFor(e);
             runOnUiThread(() -> setStatus(error, !cancelled.get()));
         } finally {
-            if (!complete && temporaryName != null && ftp.isConnected()) {
-                // Una subida interrumpida no debe figurar como PKG instalable.
-                // Si el servidor no permite borrar, puede quedar un .subiendo-* parcial.
-                try { ftp.deleteFile(temporaryName); } catch (IOException ignored) { }
-            }
             disconnectQuietly(ftp);
             runOnUiThread(() -> {
                 busy = false;
