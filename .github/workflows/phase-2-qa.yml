@@ -1,7 +1,8 @@
 name: PKG Bridge isolated QA
 on:
+  workflow_dispatch:
   push:
-    branches: [fix/phase-2-transfer-integrity]
+    branches: [main, fix/phase-2-transfer-integrity, fix/portfolio-pkg-ci]
   pull_request:
     branches: [main]
 permissions:
